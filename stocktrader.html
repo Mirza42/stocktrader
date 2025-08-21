@@ -1,0 +1,439 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Stock TA Dashboard</title>
+    <!-- Tailwind CSS for modern styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #1a202c;
+            color: #e2e8f0;
+        }
+        .container {
+            max-width: 800px;
+        }
+        .card {
+            background-color: #2d3748;
+            border-radius: 12px;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+        .btn-primary {
+            background-color: #4299e1;
+            transition: background-color 0.3s;
+        }
+        .btn-primary:hover {
+            background-color: #3182ce;
+        }
+        .indicator-value {
+            font-weight: 600;
+            margin-left: 4px;
+        }
+        .positive { color: #48bb78; }
+        .negative { color: #f56565; }
+        .neutral { color: #ecc94b; }
+        .data-list {
+            list-style-type: none;
+            padding: 0;
+        }
+        .data-list-item {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 8px 0;
+            border-bottom: 1px solid #4a5568;
+        }
+        .data-list-item:last-child {
+            border-bottom: none;
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+    <div class="container mx-auto p-6 card">
+        <header class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-white mb-2">Stock TA Dashboard 📈</h1>
+            <p class="text-gray-400">Get real-time technical analysis data for any stock symbol.</p>
+        </header>
+
+        <!-- Input and button section -->
+        <div class="flex flex-col sm:flex-row items-center gap-4 mb-8">
+            <input type="text" id="symbolInput" placeholder="Enter stock symbol (e.g., TSLA)"
+                   class="w-full sm:w-2/3 px-4 py-3 rounded-lg bg-gray-700 text-white placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-blue-500">
+            <button id="getDataBtn"
+                    class="w-full sm:w-1/3 px-6 py-3 btn-primary rounded-lg text-white font-semibold shadow-lg">
+                Get Data
+            </button>
+        </div>
+
+        <!-- Loading indicator -->
+        <div id="loading" class="text-center text-gray-400 hidden">
+            <svg class="animate-spin h-8 w-8 text-blue-400 mx-auto" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path>
+            </svg>
+            <p class="mt-2">Fetching data...</p>
+        </div>
+
+        <!-- Error message display -->
+        <div id="errorMsg" class="text-center text-red-400 font-medium hidden"></div>
+
+        <!-- Data display section -->
+        <div id="dataContainer" class="hidden">
+            <div class="grid md:grid-cols-2 gap-6">
+                <!-- Price and Volume Card -->
+                <div class="card p-6">
+                    <h2 class="text-2xl font-bold mb-4">Last 2 Weeks of Price & Volume 📊</h2>
+                    <div id="priceData" class="space-y-2"></div>
+                </div>
+
+                <!-- RSI and Volatility Card -->
+                <div class="card p-6">
+                    <h2 class="text-2xl font-bold mb-4">Last 2 Weeks of RSI & Volatility 📈</h2>
+                    <div id="otherIndicatorsData" class="space-y-2"></div>
+                </div>
+
+                <!-- Stochastic Oscillator Card -->
+                <div class="card p-6">
+                    <h2 class="text-2xl font-bold mb-4">Last 2 Weeks of Stochastic Oscillator 🔄</h2>
+                    <div id="stochData" class="space-y-2"></div>
+                </div>
+
+                <!-- ADX Card -->
+                <div class="card p-6">
+                    <h2 class="text-2xl font-bold mb-4">Last 2 Weeks of ADX 🧭</h2>
+                    <div id="adxData" class="space-y-2"></div>
+                </div>
+                
+                <!-- Analysis Summary Card -->
+                <div class="card p-6 md:col-span-2">
+                    <h2 class="text-2xl font-bold mb-4">Market Analysis 🧠</h2>
+                    <div id="analysisSummary"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Set your API key directly here.
+        const API_KEY = "1JJG9H9FU7LJ5BWT";
+
+        // DOM elements
+        const symbolInput = document.getElementById('symbolInput');
+        const getDataBtn = document.getElementById('getDataBtn');
+        const loadingDiv = document.getElementById('loading');
+        const errorMsgDiv = document.getElementById('errorMsg');
+        const dataContainer = document.getElementById('dataContainer');
+        const priceDataDiv = document.getElementById('priceData');
+        const otherIndicatorsDataDiv = document.getElementById('otherIndicatorsData');
+        const stochDataDiv = document.getElementById('stochData');
+        const adxDataDiv = document.getElementById('adxData');
+        const analysisSummaryDiv = document.getElementById('analysisSummary');
+
+        // Event listener for the button click
+        getDataBtn.addEventListener('click', fetchData);
+
+        // Event listener for Enter key in the input field
+        symbolInput.addEventListener('keypress', (e) => {
+            if (e.key === 'Enter') {
+                fetchData();
+            }
+        });
+        
+        // A helper function to introduce a delay
+        const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+
+        // Main function to fetch all data sequentially
+        async function fetchData() {
+            const symbol = symbolInput.value.trim().toUpperCase();
+            
+            if (!symbol) {
+                displayError("Please enter a stock symbol.");
+                return;
+            }
+
+            // Show loading spinner and hide previous results/errors
+            showLoading(true);
+            hideContent();
+            
+            try {
+                // Fetch data sequentially to respect rate limits
+                const priceVolumeData = await fetchStockData(symbol, 'TIME_SERIES_DAILY', API_KEY);
+                await sleep(15000); // Wait 15 seconds before the next call
+
+                const rsiData = await fetchStockData(symbol, 'RSI', API_KEY);
+                await sleep(15000);
+                
+                const atrData = await fetchStockData(symbol, 'ATR', API_KEY);
+                await sleep(15000);
+                
+                const stochData = await fetchStockData(symbol, 'STOCH', API_KEY);
+                await sleep(15000);
+                
+                const adxData = await fetchStockData(symbol, 'ADX', API_KEY);
+                
+                // Process and display the data
+                displayPriceAndVolume(priceVolumeData);
+                displayOtherIndicators(rsiData, atrData);
+                displayStochastic(stochData);
+                displayADX(adxData);
+                performAnalysis(priceVolumeData, rsiData, stochData, adxData);
+
+                showLoading(false);
+                dataContainer.classList.remove('hidden');
+
+            } catch (error) {
+                console.error("Error fetching data:", error);
+                showLoading(false);
+                
+                if (error.message.includes("API Error")) {
+                    displayError(error.message.replace("API Error: ", "") + ". Please check the stock symbol.");
+                } else if (error.message.includes("API Note")) {
+                    displayError("API rate limit exceeded. Please wait a minute before trying again.");
+                } else if (error.message.includes("No data found")) {
+                    displayError("No technical analysis data found for this symbol. It may not exist or data is not available.");
+                } else {
+                    displayError("Failed to fetch data. An unexpected error occurred. Please check your network connection.");
+                }
+            }
+        }
+
+        // Generic function to fetch data from Alpha Vantage API
+        async function fetchStockData(symbol, func, apiKey) {
+            const url = `https://www.alphavantage.co/query?function=${func}&symbol=${symbol}&interval=daily&time_period=14&series_type=close&apikey=${apiKey}`;
+            
+            const response = await fetch(url);
+            
+            // Check for network errors
+            if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+            }
+
+            const data = await response.json();
+
+            // Log the API response to the console for debugging
+            console.log(`API response for ${func}:`, data);
+
+            // Check for API-specific errors first
+            if (data["Error Message"]) {
+                throw new Error(`API Error: ${data["Error Message"]}`);
+            }
+            if (data["Note"]) {
+                throw new Error(`API Note: ${data["Note"]}`);
+            }
+
+            // Check if we got the expected data structure
+            const expectedKey = func === 'TIME_SERIES_DAILY' ? "Time Series (Daily)" : `Technical Analysis: ${func}`;
+            if (data[expectedKey] && Object.keys(data[expectedKey]).length > 0) {
+                return data;
+            } else {
+                throw new Error("No data found for this symbol or function.");
+            }
+        }
+
+        // Display price and volume data for the last 2 weeks
+        function displayPriceAndVolume(data) {
+            const timeSeriesKey = "Time Series (Daily)";
+            if (!data || !data[timeSeriesKey] || Object.keys(data[timeSeriesKey]).length === 0) {
+                priceDataDiv.innerHTML = "<p>No price and volume data available.</p>";
+                return;
+            }
+
+            const dates = Object.keys(data[timeSeriesKey]).slice(0, 14); // Get last 14 trading days
+            let html = '<ul class="data-list">';
+            for (const date of dates) {
+                const dayData = data[timeSeriesKey][date];
+                const close = parseFloat(dayData["4. close"]).toFixed(2);
+                html += `
+                    <li class="data-list-item">
+                        <span><strong>${date}</strong></span>
+                        <span>Close: <strong>$${close}</strong></span>
+                    </li>
+                `;
+            }
+            html += '</ul>';
+            priceDataDiv.innerHTML = html;
+        }
+
+        // Display RSI and ATR data for the last 2 weeks
+        function displayOtherIndicators(rsiData, atrData) {
+            const rsiKey = "Technical Analysis: RSI";
+            const atrKey = "Technical Analysis: ATR";
+            
+            let html = '<ul class="data-list">';
+
+            const rsiDates = rsiData && rsiData[rsiKey] ? Object.keys(rsiData[rsiKey]).slice(0, 14) : [];
+            const atrDates = atrData && atrData[atrKey] ? Object.keys(atrData[atrKey]).slice(0, 14) : [];
+            const allDates = [...new Set([...rsiDates, ...atrDates])].sort((a, b) => new Date(b) - new Date(a));
+
+            if (allDates.length === 0) {
+                otherIndicatorsDataDiv.innerHTML = "<p>No RSI or ATR data available.</p>";
+                return;
+            }
+
+            for (const date of allDates) {
+                const rsi = rsiData[rsiKey][date] ? parseFloat(rsiData[rsiKey][date]["RSI"]).toFixed(2) : 'N/A';
+                const atr = atrData[atrKey][date] ? parseFloat(atrData[atrKey][date]["ATR"]).toFixed(2) : 'N/A';
+                html += `
+                    <li class="data-list-item">
+                        <span><strong>${date}</strong></span>
+                        <span>RSI: ${rsi} / ATR: $${atr}</span>
+                    </li>
+                `;
+            }
+            html += '</ul>';
+            otherIndicatorsDataDiv.innerHTML = html;
+        }
+
+        // Display Stochastic Oscillator data for the last 2 weeks
+        function displayStochastic(data) {
+            const stochKey = "Technical Analysis: STOCH";
+            if (!data || !data[stochKey] || Object.keys(data[stochKey]).length === 0) {
+                stochDataDiv.innerHTML = "<p>No Stochastic Oscillator data available.</p>";
+                return;
+            }
+            
+            const dates = Object.keys(data[stochKey]).slice(0, 14);
+            let html = '<ul class="data-list">';
+            for (const date of dates) {
+                const dayData = data[stochKey][date];
+                const fastK = parseFloat(dayData["SlowK"]).toFixed(2);
+                const isOverbought = fastK > 80;
+                const isOversold = fastK < 20;
+                let className = 'neutral';
+                if (isOverbought) className = 'negative';
+                if (isOversold) className = 'positive';
+                html += `
+                    <li class="data-list-item">
+                        <span><strong>${date}</strong></span>
+                        <span class="${className}">%K: ${fastK}</span>
+                    </li>
+                `;
+            }
+            html += '</ul>';
+            stochDataDiv.innerHTML = html;
+        }
+
+        // Display ADX data for the last 2 weeks
+        function displayADX(data) {
+            const adxKey = "Technical Analysis: ADX";
+            if (!data || !data[adxKey] || Object.keys(data[adxKey]).length === 0) {
+                adxDataDiv.innerHTML = "<p>No ADX data available.</p>";
+                return;
+            }
+
+            const dates = Object.keys(data[adxKey]).slice(0, 14);
+            let html = '<ul class="data-list">';
+            for (const date of dates) {
+                const dayData = data[adxKey][date];
+                const adxValue = parseFloat(dayData["ADX"]).toFixed(2);
+                const hasStrongTrend = adxValue > 25;
+                let className = 'neutral';
+                if (hasStrongTrend) className = 'positive';
+                html += `
+                    <li class="data-list-item">
+                        <span><strong>${date}</strong></span>
+                        <span class="${className}">ADX: ${adxValue}</span>
+                    </li>
+                `;
+            }
+            html += '</ul>';
+            adxDataDiv.innerHTML = html;
+        }
+        
+        // Perform simple analysis and display summary
+        function performAnalysis(priceVolumeData, rsiData, stochData, adxData) {
+            const timeSeriesKey = "Time Series (Daily)";
+            let analysisText = `<h3 class="text-xl font-semibold mb-4">Analysis for ${symbolInput.value.toUpperCase()}</h3>`;
+            
+            // Get latest close price
+            const latestClose = priceVolumeData && priceVolumeData[timeSeriesKey] && Object.keys(priceVolumeData[timeSeriesKey]).length > 0
+                ? parseFloat(Object.values(priceVolumeData[timeSeriesKey])[0]["4. close"])
+                : null;
+            
+            if (latestClose === null) {
+                analysisText += "<p class='mt-2'>Could not get the latest close price for analysis. Please try again with a valid symbol.</p>";
+                analysisSummaryDiv.innerHTML = analysisText;
+                return;
+            }
+            
+            // Get RSI value
+            const rsiKey = "Technical Analysis: RSI";
+            const latestRsi = rsiData && rsiData[rsiKey] && Object.values(rsiData[rsiKey]).length > 0
+                ? parseFloat(Object.values(rsiData[rsiKey])[0]["RSI"])
+                : null;
+            
+            if (latestRsi !== null) {
+                // Check RSI for overbought/oversold conditions
+                if (latestRsi > 70) {
+                    analysisText += `<p class='mt-2'>📈 <strong>RSI Overbought:</strong> The RSI is above 70, suggesting the stock may be overbought and could be due for a pullback.</p>`;
+                } else if (latestRsi < 30) {
+                    analysisText += `<p class='mt-2'>📈 <strong>RSI Oversold:</strong> The RSI is below 30, suggesting the stock may be oversold and could be due for a bounce.</p>`;
+                } else if (latestRsi > 50) {
+                    analysisText += `<p class='mt-2'>📈 <strong>RSI Bullish:</strong> The RSI is above 50, indicating bullish momentum.</p>`;
+                } else {
+                    analysisText += `<p class='mt-2'>📈 <strong>RSI Bearish:</strong> The RSI is below 50, indicating bearish momentum.</p>`;
+                }
+            }
+
+            // Get Stochastic Oscillator values
+            const stochKey = "Technical Analysis: STOCH";
+            const stochValues = stochData && stochData[stochKey] && Object.values(stochData[stochKey]).length > 0
+                ? Object.values(stochData[stochKey])[0]
+                : null;
+
+            if (stochValues) {
+                const latestStochK = parseFloat(stochValues["SlowK"]);
+                const latestStochD = parseFloat(stochValues["SlowD"]);
+
+                // Check Stochastic Oscillator for overbought/oversold
+                if (latestStochK > 80 && latestStochD > 80) {
+                    analysisText += `<p class='mt-2'>🔄 <strong>Stochastic Overbought:</strong> The Stochastic Oscillator is in overbought territory, suggesting a potential price reversal to the downside.</p>`;
+                } else if (latestStochK < 20 && latestStochD < 20) {
+                    analysisText += `<p class='mt-2'>🔄 <strong>Stochastic Oversold:</strong> The Stochastic Oscillator is in oversold territory, suggesting a potential price reversal to the upside.</p>`;
+                } else {
+                    analysisText += `<p class='mt-2'>🔄 <strong>Stochastic Neutral:</strong> The Stochastic Oscillator is in neutral territory without extreme readings.</p>`;
+                }
+            }
+
+            // Get ADX value
+            const adxKey = "Technical Analysis: ADX";
+            const latestAdx = adxData && adxData[adxKey] && Object.values(adxData[adxKey]).length > 0
+                ? parseFloat(Object.values(adxData[adxKey])[0]["ADX"])
+                : null;
+            
+            if (latestAdx !== null) {
+                // Check ADX for trend strength
+                if (latestAdx > 25) {
+                    analysisText += `<p class='mt-2'>🧭 <strong>Strong Trend:</strong> The ADX value of ${latestAdx.toFixed(2)} suggests the current trend is strong.</p>`;
+                } else if (latestAdx > 20) {
+                    analysisText += `<p class='mt-2'>🧭 <strong>Moderate Trend:</strong> The ADX value of ${latestAdx.toFixed(2)} suggests the current trend is moderate.</p>`;
+                } else {
+                    analysisText += `<p class='mt-2'>🧭 <strong>Weak Trend:</strong> The ADX value of ${latestAdx.toFixed(2)} suggests the market is ranging or consolidating.</p>`;
+                }
+            }
+
+            analysisSummaryDiv.innerHTML = analysisText;
+        }
+
+        // UI helper functions
+        function showLoading(show) {
+            loadingDiv.classList.toggle('hidden', !show);
+            getDataBtn.disabled = show;
+        }
+
+        function displayError(message) {
+            errorMsgDiv.textContent = message;
+            errorMsgDiv.classList.remove('hidden');
+        }
+
+        function hideContent() {
+            dataContainer.classList.add('hidden');
+            errorMsgDiv.classList.add('hidden');
+        }
+    </script>
+</body>
+</html>
